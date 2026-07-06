@@ -71,6 +71,7 @@ struct bsl_intf {
 	uint8_t i2c_address;
 	uint32_t baudrate;
 	int type;
+        uint32_t flash_address;
 };
 
 struct bsl_device_info {
@@ -95,6 +96,8 @@ int bsl_unlock_bootloader(struct bsl_intf *intf);
 int bsl_get_device_info(struct bsl_intf *intf, struct bsl_device_info *info);
 
 int bsl_mass_erase(struct bsl_intf *intf);
+
+int bsl_flash_range_erase(struct bsl_intf *intf);
 
 int bsl_readback_data(struct bsl_intf *intf,
 		uint32_t start, uint32_t count);
