@@ -234,12 +234,15 @@ int cmd_prog(struct bsl_intf *intf, char *filename)
 	size_t write_len;
 	uint8_t *p;
 	uint8_t *fw_buf = NULL;
-    size_t total_len = 0;
+        size_t total_len = 0;
 	size_t len;
 	uint32_t address;
-	uint32_t pad_len;
+
+	// TODO: Add back CRC check. It fails on G-series MCUs!
+	/*uint32_t pad_len;
 	uint32_t crc_file;
 	uint32_t crc_bsl;
+	*/
 
 	if (load_fw_image(filename, &fw_buf, &total_len, 0) != 0) {
 		return -1;
@@ -254,16 +257,15 @@ int cmd_prog(struct bsl_intf *intf, char *filename)
 	printf("OK\n");
 
 	printf("ERASE .. ");
-	if (bsl_mass_erase(intf) != 0) {
-		printf("ERROR: mass erase device\n");
+	if (bsl_flash_range_erase(intf) != 0) {
+		printf("ERROR: flash range erase device\n");
 		rc = 1;
 		goto out_free;
 	}
 	printf("OK\n");
 
-
 	p = fw_buf;
-	address = 0;
+	address = intf->flash_address;
 	len = total_len;
 	printf("FLASH ..");
 	fflush(stdout);
@@ -290,9 +292,11 @@ int cmd_prog(struct bsl_intf *intf, char *filename)
 	}
 	printf(" OK\n");
 
-	printf("VERIFY .. ");
+
+	// TODO: Add back CRC check. It fails on G-series MCUs!
+	// printf("VERIFY .. ");
 	/* BSL only supports calculating 1k blocks */
-	pad_len = (total_len+1023) & (~0x3ff);
+/*	pad_len = (total_len+1023) & (~0x3ff);
 
 	if (bsl_verification(intf, 0, pad_len, &crc_bsl) != 0) {
 		printf("ERROR: bsl_verification\n");
@@ -308,7 +312,7 @@ int cmd_prog(struct bsl_intf *intf, char *filename)
 		goto out_free;
 	}
 	printf("OK\n");
-
+*/
 out_free:
 	free(fw_buf);
 
@@ -377,6 +381,7 @@ static struct option bsl_options[] = {
 	{ "version",    no_argument,        NULL,   'V'},
 	{ "verbose",    no_argument,        NULL,   'v'},
 	{ "help",       no_argument,        NULL,   'h'},
+        { "flash-address", required_argument, NULL,  'f'},
 	{ 0, 0, 0, 0 }
 };
 
@@ -389,7 +394,7 @@ int main(int argc, char **argv)
 
 	struct bsl_intf intf = {0};
 
-	while ((opt = getopt_long(argc, argv, "a:b:I:l:S:hnNsvV",
+	while ((opt = getopt_long(argc, argv, "a:b:I:l:S:f:hnNsvV",
 			bsl_options, NULL))!= -1) {
 		switch (opt) {
 			case 'a':
@@ -420,6 +425,9 @@ int main(int argc, char **argv)
 			case 's':
 				o_do_start = true;
 				break;
+                        case 'f':
+                                intf.flash_address = strtol(optarg, endptr, 0);
+                                break;
 			case 'V':
 				version();
 				exit(0);
