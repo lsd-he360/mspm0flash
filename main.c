@@ -331,7 +331,7 @@ int cmd_crc(struct bsl_intf *intf, char *filename, uint32_t length)
 
 		crc = crc32(fw_buf, total_len);
 
-		printf("0x%08x 0x%lx\n", crc, total_len);
+		printf("0x%08x 0x%zx\n", crc, total_len);
 	} else {
 		if (length == 0) {
 			printf("ERROR: length need to be specified\n");
