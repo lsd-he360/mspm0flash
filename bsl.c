@@ -399,6 +399,45 @@ int bsl_mass_erase(struct bsl_intf *intf)
 	return 0;
 }
 
+int bsl_flash_range_erase(struct bsl_intf *intf)
+{
+	int rc;
+	uint8_t tx[32];
+	uint8_t rx[32];
+        uint32_t start = intf->flash_address;
+        uint32_t end = start + 262143;
+
+	memset(rx, 0, sizeof(rx));
+
+	tx[0] = BSL_CMD_HEADER;
+	tx[1] = 9;
+	tx[2] = 0;
+	tx[3] = 0x23;
+	tx[4] = (start >> 0) & 0xff;
+	tx[5] = (start >> 8) & 0xff;
+	tx[6] = (start >> 16) & 0xff;
+	tx[7] = (start >> 24) & 0xff;
+	tx[8] = (end>> 0) & 0xff;
+	tx[9] = (end >> 8) & 0xff;
+	tx[10] = (end >> 16) & 0xff;
+	tx[11] = (end >> 24) & 0xff;
+	add_crc(tx, sizeof(tx));
+
+	dump_data("TX:", tx, BSL_TX_LEN);
+	rc = bsl_write_read(intf, tx, BSL_TX_LEN, rx, 10);
+	if (rc) {
+		return rc;
+	}
+	dump_data("RX:", rx, 10);
+
+
+	if ((rc = check_bsl_response(rx, 10)) != 0) {
+		return rc;
+	}
+
+	return rc;
+}
+
 int bsl_readback_data(struct bsl_intf *intf,
 		uint32_t start, uint32_t count)
 {
