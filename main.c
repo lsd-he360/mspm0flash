@@ -169,24 +169,58 @@ static void usage(char* self)
         self);
 }
 
+/* Map a numeric baudrate to the termios speed constant. */
+static speed_t uart_speed_const(uint32_t baudrate)
+{
+	switch (baudrate) {
+		case 4800: return B4800;
+		case 9600: return B9600;
+		case 19200: return B19200;
+		case 38400: return B38400;
+		case 57600: return B57600;
+		case 115200: return B115200;
+		case 1000000: return B1000000;
+		case 2000000: return B2000000;
+		case 3000000: return B3000000;
+		default: return 0;
+	}
+}
 
 int uart_set_baudrate(int fd, int baudrate)
 {
 	struct termios tio;
+	speed_t speed = uart_speed_const(baudrate);
+
+	if (speed == 0) {
+		printf("ERROR: unsupported baudrate %u\n", baudrate);
+		return -1;
+	}
 
 	memset(&tio, 0, sizeof(tio));
+	cfmakeraw(&tio);
 
-	/* 8n1, baud, local connection, enable rx, sw flow control */
-	tio.c_cflag = CS8 | CLOCAL | CREAD;
+	/* 8n1, baud, local connection, enable rx, no flow control */
+	tio.c_cflag &= ~(CSIZE | PARENB | CSTOPB | CRTSCTS);
+	tio.c_cflag |= CS8 | CLOCAL | CREAD;
 
-	cfsetspeed(&tio, baudrate);
+	/* The BSL protocol is binary and the ACK byte is 0x00. A line break or
+	 * a framing error would otherwise be sent as a 0x00 and be mistaken for
+	 * an ACK, so we are dropping these bytes...
+	*/
+	tio.c_iflag |= IGNBRK | IGNPAR;
+	tio.c_iflag &= ~(IXON | IXOFF | IXANY | INPCK | PARMRK);
 
-	tio.c_oflag = 0;
-	tio.c_lflag = 0;
+	tio.c_cc[VMIN] = 0;
+	tio.c_cc[VTIME] = 0;
+
+	cfsetspeed(&tio, speed);
 
 	if (tcsetattr(fd, TCSANOW, &tio) == -1) {
-		printf("ERROR: tcsetattr %s\n", o_serial_device);
+		printf("ERROR: tcsetattr %s: %s\n", o_serial_device, strerror(errno));
+		return -1;
 	}
+
+	tcflush(fd, TCIOFLUSH);
 
 	return 0;
 }
@@ -205,7 +239,6 @@ int cmd_erase(struct bsl_intf *intf)
 
 	return 0;
 }
-
 
 int cmd_info(struct bsl_intf *intf)
 {
@@ -495,13 +528,20 @@ int main(int argc, char **argv)
 			intf.type = INTERFACE_TYPE_UART;
 			intf.baudrate = o_serial_baudrate;
 
-			tcflush(intf.fd, TCOFLUSH);
-			tcflush(intf.fd, TCIFLUSH);
+			if (uart_speed_const(intf.baudrate) == 0) {
+				printf("ERROR: invalid baudrate %u\n", intf.baudrate);
+				rc = EINVAL;
+				goto out_close;
+			}
 
 			rc = tcgetattr(intf.fd, &old_tio);
 			assert(rc != -1);
 
-			uart_set_baudrate(intf.fd, 9600);
+			/* the BSL always starts at 9600 baud */
+			if (uart_set_baudrate(intf.fd, DEFAULT_BAUDRATE) != 0) {
+				rc = EIO;
+				goto out_close;
+			}
 		}
 
 		if (!o_no_script) {
@@ -509,6 +549,11 @@ int main(int argc, char **argv)
 			if (rc) {
 				printf("ERROR: script init\n");
 				goto out_close;
+			}
+			// Give BSL time to come up and flush the UART...
+			usleep(50 * 1000);
+			if (intf.type == INTERFACE_TYPE_UART) {
+				tcflush(intf.fd, TCIOFLUSH);
 			}
 		}
 
@@ -531,9 +576,11 @@ int main(int argc, char **argv)
 		switch (intf.baudrate) {
 			case 19200: baud = BSL_UART_B19200; break;
 			case 38400: baud = BSL_UART_B38400; break;
-			case 57200: baud = BSL_UART_B57600; break;
+			case 57600: baud = BSL_UART_B57600; break;
 			case 115200: baud = BSL_UART_B115200; break;
 			case 1000000: baud = BSL_UART_B1000000; break;
+			case 2000000: baud = BSL_UART_B2000000; break;
+			case 3000000: baud = BSL_UART_B3000000; break;
 			default:
 				printf("ERROR: invalid baudrate\n");
 				rc = EINVAL;
@@ -544,18 +591,10 @@ int main(int argc, char **argv)
 			goto out_close;
 		}
 
-		switch (intf.baudrate) {
-			case 19200: baud = B19200; break;
-			case 38400: baud = B38400; break;
-			case 57200: baud = B57600; break;
-			case 115200: baud = B115200; break;
-			case 1000000: baud = B1000000; break;
-			default:
-				printf("ERROR: invalid baudrate\n");
-				rc = EINVAL;
-				goto out_close;
+		if (uart_set_baudrate(intf.fd, intf.baudrate) != 0) {
+			rc = EIO;
+			goto out_close;
 		}
-		uart_set_baudrate(intf.fd, baud);
 	}
 
 	if (o_erase) {
