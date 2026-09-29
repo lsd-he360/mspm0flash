@@ -320,14 +320,10 @@ static const char *bsl_err_str(int ret)
 	}
 }
 
-static int bsl_cmd(struct bsl_intf *intf, uint8_t *tx,
+static int bsl_cmd_once(struct bsl_intf *intf, uint8_t *tx, uint32_t tx_len,
 		uint8_t *rx, uint32_t rx_max, long rsp_timeout_ms)
 {
 	int ret = BSL_ERR_IO;
-	uint32_t tx_len;
-
-	add_crc(tx);
-	tx_len = BSL_TX_LEN;
 
 	memset(rx, 0, rx_max);
 	dump_data("TX:", tx, tx_len);
@@ -360,6 +356,37 @@ static int bsl_cmd(struct bsl_intf *intf, uint8_t *tx,
 		int crc_rc = check_rsp_crc(rx, ret);
 		if (crc_rc)
 			return crc_rc;
+	}
+
+	return ret;
+}
+
+static bool bsl_err_retryable(int ret)
+{
+	return ret == BSL_ERR_NAK || ret == BSL_ERR_NO_ACK
+		|| ret == BSL_ERR_RSP_CRC || ret == BSL_ERR_RSP_FORMAT;
+}
+
+static int bsl_cmd(struct bsl_intf *intf, uint8_t *tx,
+		uint8_t *rx, uint32_t rx_max, long rsp_timeout_ms)
+{
+	uint32_t tx_len;
+	int ret;
+
+	add_crc(tx);
+	tx_len = BSL_TX_LEN;
+
+	for (int attempt = 0; ; attempt++) {
+		ret = bsl_cmd_once(intf, tx, tx_len, rx, rx_max, rsp_timeout_ms);
+		if (ret >= 0 || !bsl_err_retryable(ret) || attempt >= BSL_CMD_RETRIES)
+			break;
+
+		fprintf(stderr, "WARN: cmd 0x%02x: %s", tx[3], bsl_err_str(ret));
+		if (ret == BSL_ERR_NAK)
+			fprintf(stderr, " (0x%02x)", rx[0]);
+
+		fprintf(stderr, ", retry %d/%d\n", attempt + 1, BSL_CMD_RETRIES);
+		usleep(BSL_RETRY_DELAY_MS * 1000);
 	}
 
 	return ret;
