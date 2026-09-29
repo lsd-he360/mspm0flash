@@ -591,8 +591,15 @@ int main(int argc, char **argv)
 			goto out_close;
 		}
 
+		// give it some time time reconfigure before first byte at new rate arrives...
+		usleep(20 * 1000);
 		if (uart_set_baudrate(intf.fd, intf.baudrate) != 0) {
 			rc = EIO;
+			goto out_close;
+		}
+
+		if (bsl_connect(&intf) != 0) {
+			printf("ERROR: no response from BSL at %u baud\n", intf.baudrate);
 			goto out_close;
 		}
 	}
