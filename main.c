@@ -27,6 +27,8 @@
   #define VERSION "unrel"
 #endif
 
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+
 #define DEFAULT_I2C_ADDR 0x48
 char *o_i2c_device = NULL;
 uint8_t o_i2c_address = DEFAULT_I2C_ADDR;
@@ -44,6 +46,7 @@ bool o_crc = false;
 uint32_t o_length = 0;
 bool o_do_start = false;
 bool o_no_verify = false;
+uint32_t o_chunk = 0;
 char *o_fw_file = NULL;
 
 int verbosity = 0;
@@ -158,6 +161,10 @@ static void usage(char* self)
 "                          (default 0x0).\n"
 "\n"
 "      --no-verify         Skip the CRC verification after programming.\n"
+"\n"
+"  -c, --chunk BYTES       Program data packet payload size, multiple of 8,\n"
+"                          8..4096 (default: derived from the BSL buffer\n"
+"                          size reported by the device).\n"
 "\n"
 "  -s, --do-start          Start the application after programming.\n"
 "\n"
@@ -307,6 +314,23 @@ static int verify_image(struct bsl_intf *intf, uint32_t address,
 	return 0;
 }
 
+static uint32_t program_chunk_size(uint32_t bsl_max_buffer_size)
+{
+	uint32_t chunk;
+
+	if (bsl_max_buffer_size <= BSL_PROGRAM_DATA_OVERHEAD + 8)
+		return BSL_PROGRAM_DATA_MIN_LEN;
+
+	chunk = (bsl_max_buffer_size - BSL_PROGRAM_DATA_OVERHEAD) & ~7u;
+
+	if (chunk > BSL_PROGRAM_DATA_MAX_LEN)
+		chunk = BSL_PROGRAM_DATA_MAX_LEN;
+	else if (chunk < BSL_PROGRAM_DATA_MIN_LEN)
+		chunk = BSL_PROGRAM_DATA_MIN_LEN;
+
+	return chunk;
+}
+
 int cmd_prog(struct bsl_intf *intf, char *filename)
 {
 	int rc = 0;
@@ -316,9 +340,24 @@ int cmd_prog(struct bsl_intf *intf, char *filename)
         size_t total_len = 0;
 	size_t len;
 	uint32_t address;
+	uint32_t chunk;
 
 	if (load_fw_image(filename, &fw_buf, &total_len, 0) != 0) {
 		return -1;
+	}
+
+	chunk = o_chunk;
+	if (chunk == 0) {
+		struct bsl_device_info info;
+
+		if (bsl_get_device_info(intf, &info) != 0) {
+			printf("ERROR: Get Device info\n");
+			rc = 1;
+			goto out_free;
+		}
+		chunk = program_chunk_size(info.bsl_max_buffer_size);
+		DEBUG(0, "BSL max buffer size 0x%04x ... chunk %u\n",
+				info.bsl_max_buffer_size, chunk);
 	}
 
 	printf("UNLOCK .. ");
@@ -340,14 +379,10 @@ int cmd_prog(struct bsl_intf *intf, char *filename)
 	p = fw_buf;
 	address = intf->flash_address;
 	len = total_len;
-	printf("FLASH ..");
+	printf("FLASH %u byte chunks ..", chunk);
 	fflush(stdout);
 	while (len > 0) {
-		if (len > BSL_PROGGRAM_DATA_MAX_LEN) {
-			write_len = BSL_PROGGRAM_DATA_MAX_LEN;
-		} else {
-			write_len = len;
-		}
+		write_len = MIN(len, chunk);
 
 		if (bsl_program_data(intf, address, p, write_len) != 0) {
 			printf("ERROR: program data\n");
@@ -453,6 +488,7 @@ static struct option bsl_options[] = {
 	{ "help",       no_argument,        NULL,   'h'},
         { "flash-address", required_argument, NULL,  'f'},
 	{ "no-verify",  no_argument,        NULL,   'y'},
+	{ "chunk",      required_argument,  NULL,   'c'},
 	{ 0, 0, 0, 0 }
 };
 
@@ -465,7 +501,7 @@ int main(int argc, char **argv)
 
 	struct bsl_intf intf = {0};
 
-	while ((opt = getopt_long(argc, argv, "a:b:I:l:S:f:hnNsvVy",
+	while ((opt = getopt_long(argc, argv, "a:b:c:I:l:S:f:hnNsvVy",
 			bsl_options, NULL))!= -1) {
 		switch (opt) {
 			case 'a':
@@ -498,6 +534,15 @@ int main(int argc, char **argv)
 				break;
 			case 'f':
 				intf.flash_address = strtol(optarg, endptr, 0);
+				break;
+			case 'c':
+				o_chunk = strtol(optarg, endptr, 0);
+				if (o_chunk < 8 || o_chunk > BSL_PROGRAM_DATA_MAX_LEN
+						|| (o_chunk % 8) != 0) {
+					printf("ERROR: chunk must be a multiple of 8 in 8..%d\n",
+							BSL_PROGRAM_DATA_MAX_LEN);
+					exit(1);
+				}
 				break;
 			case 0:
 				break;

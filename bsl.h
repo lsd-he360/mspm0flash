@@ -123,7 +123,9 @@ int bsl_flash_range_erase(struct bsl_intf *intf);
 int bsl_readback_data(struct bsl_intf *intf,
 		uint32_t start, uint32_t count);
 
-#define BSL_PROGGRAM_DATA_MAX_LEN 256
+#define BSL_PROGRAM_DATA_MIN_LEN 256
+#define BSL_PROGRAM_DATA_MAX_LEN 4096
+#define BSL_PROGRAM_DATA_OVERHEAD 16
 #define BSL_VERIFY_MIN_LEN 1024
 #define BSL_VERIFY_MAX_LEN 65536
 int bsl_program_data(struct bsl_intf *intf,

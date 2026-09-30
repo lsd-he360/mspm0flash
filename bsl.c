@@ -603,11 +603,11 @@ int bsl_flash_range_erase(struct bsl_intf *intf)
 int bsl_readback_data(struct bsl_intf *intf,
 		uint32_t start, uint32_t count)
 {
-	uint8_t rx[BSL_RSP_HDR_LEN + 1 + BSL_PROGGRAM_DATA_MAX_LEN + BSL_CRC_SIZE];
+	uint8_t rx[BSL_RSP_HDR_LEN + 1 + BSL_PROGRAM_DATA_MAX_LEN + BSL_CRC_SIZE];
 	uint8_t tx[32];
 	int ret;
 
-	if (count > BSL_PROGGRAM_DATA_MAX_LEN) {
+	if (count > BSL_PROGRAM_DATA_MAX_LEN) {
 		return 1;
 	}
 
@@ -632,11 +632,11 @@ int bsl_readback_data(struct bsl_intf *intf,
 int bsl_program_data(struct bsl_intf *intf,
 		uint32_t address, uint8_t *data, size_t len)
 {
-	uint8_t tx[BSL_HEADER_SIZE + 5 + BSL_PROGGRAM_DATA_MAX_LEN + BSL_CRC_SIZE];
+	uint8_t tx[BSL_HEADER_SIZE + 5 + BSL_PROGRAM_DATA_MAX_LEN + BSL_CRC_SIZE];
 	uint8_t rx[16];
 	int ret;
 
-	assert(len <= BSL_PROGGRAM_DATA_MAX_LEN);
+	assert(len <= BSL_PROGRAM_DATA_MAX_LEN);
 
 	tx[0] = BSL_CMD_HEADER;
 	tx[1] = (5 + len) & 0xff;
