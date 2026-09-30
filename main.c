@@ -43,6 +43,7 @@ bool o_program = false;
 bool o_crc = false;
 uint32_t o_length = 0;
 bool o_do_start = false;
+bool o_no_verify = false;
 char *o_fw_file = NULL;
 
 int verbosity = 0;
@@ -151,6 +152,12 @@ static void usage(char* self)
 "  -N  --no-connect        Do not send connect command to BSL.\n"
 "\n"
 "  -l, --length            Length of CRC to calculate.\n"
+"\n"
+"  -f, --flash-address ADDR\n"
+"                          Flash address to erase/program/verify at\n"
+"                          (default 0x0).\n"
+"\n"
+"      --no-verify         Skip the CRC verification after programming.\n"
 "\n"
 "  -s, --do-start          Start the application after programming.\n"
 "\n"
@@ -261,6 +268,45 @@ int cmd_info(struct bsl_intf *intf)
 	return 0;
 }
 
+static int verify_image(struct bsl_intf *intf, uint32_t address,
+		uint8_t *buf, size_t len)
+{
+	size_t offset = 0;
+
+	assert((len % 1024) == 0);
+
+	while (offset < len) {
+		uint32_t chunk = len - offset;
+		uint32_t crc_file, crc_bsl;
+
+		if (chunk > BSL_VERIFY_MAX_LEN) {
+			chunk = BSL_VERIFY_MAX_LEN;
+		}
+
+		if (bsl_verification(intf, address + offset, chunk, &crc_bsl) != 0) {
+			printf("ERROR: bsl_verification @0x%08x\n",
+					(unsigned)(address + offset));
+			return 1;
+		}
+
+		crc_file = crc32(buf + offset, chunk);
+		DEBUG(0, "VERIFY 0x%08x+0x%x: file 0x%08x device 0x%08x\n",
+				(unsigned)(address + offset), chunk, crc_file, crc_bsl);
+
+		if (crc_file != crc_bsl) {
+			printf(" FAIL @0x%08x (file 0x%08x, device 0x%08x)\n",
+					(unsigned)(address + offset), crc_file, crc_bsl);
+			return 1;
+		}
+
+		printf(".");
+		fflush(stdout);
+		offset += chunk;
+	}
+
+	return 0;
+}
+
 int cmd_prog(struct bsl_intf *intf, char *filename)
 {
 	int rc = 0;
@@ -270,12 +316,6 @@ int cmd_prog(struct bsl_intf *intf, char *filename)
         size_t total_len = 0;
 	size_t len;
 	uint32_t address;
-
-	// TODO: Add back CRC check. It fails on G-series MCUs!
-	/*uint32_t pad_len;
-	uint32_t crc_file;
-	uint32_t crc_bsl;
-	*/
 
 	if (load_fw_image(filename, &fw_buf, &total_len, 0) != 0) {
 		return -1;
@@ -326,26 +366,19 @@ int cmd_prog(struct bsl_intf *intf, char *filename)
 	printf(" OK\n");
 
 
-	// TODO: Add back CRC check. It fails on G-series MCUs!
-	// printf("VERIFY .. ");
-	/* BSL only supports calculating 1k blocks */
-/*	pad_len = (total_len+1023) & (~0x3ff);
+	if (o_no_verify) {
+		goto out_free;
+	}
 
-	if (bsl_verification(intf, 0, pad_len, &crc_bsl) != 0) {
-		printf("ERROR: bsl_verification\n");
+	printf("VERIFY...");
+	fflush(stdout);
+	if (verify_image(intf, intf->flash_address, fw_buf, total_len) != 0) {
 		rc = 1;
 		goto out_free;
 	}
 
-	crc_file = crc32(fw_buf, pad_len);
-
-	if (crc_file != crc_bsl) {
-		printf("FAIL\n");
-		rc = 1;
-		goto out_free;
-	}
 	printf("OK\n");
-*/
+
 out_free:
 	free(fw_buf);
 
@@ -379,6 +412,10 @@ int cmd_crc(struct bsl_intf *intf, char *filename, uint32_t length)
 				printf("ERROR: length must be multiples of 1024\n");
 				goto out;
 			}
+			if (length > BSL_VERIFY_MAX_LEN) {
+				printf("ERROR: BSL verification is limited to 64 KB\n");
+				goto out;
+			}
 		}
 
 		if (bsl_unlock_bootloader(intf) != 0) {
@@ -386,7 +423,7 @@ int cmd_crc(struct bsl_intf *intf, char *filename, uint32_t length)
 			goto out;
 		}
 
-		if (bsl_verification(intf, 0, length, &crc) != 0) {
+		if (bsl_verification(intf, intf->flash_address, length, &crc) != 0) {
 			printf("ERROR: bsl_verification\n");
 			goto out;
 		}
@@ -415,6 +452,7 @@ static struct option bsl_options[] = {
 	{ "verbose",    no_argument,        NULL,   'v'},
 	{ "help",       no_argument,        NULL,   'h'},
         { "flash-address", required_argument, NULL,  'f'},
+	{ "no-verify",  no_argument,        NULL,   'y'},
 	{ 0, 0, 0, 0 }
 };
 
@@ -427,7 +465,7 @@ int main(int argc, char **argv)
 
 	struct bsl_intf intf = {0};
 
-	while ((opt = getopt_long(argc, argv, "a:b:I:l:S:f:hnNsvV",
+	while ((opt = getopt_long(argc, argv, "a:b:I:l:S:f:hnNsvVy",
 			bsl_options, NULL))!= -1) {
 		switch (opt) {
 			case 'a':
@@ -458,15 +496,20 @@ int main(int argc, char **argv)
 			case 's':
 				o_do_start = true;
 				break;
-                        case 'f':
-                                intf.flash_address = strtol(optarg, endptr, 0);
-                                break;
+			case 'f':
+				intf.flash_address = strtol(optarg, endptr, 0);
+				break;
+			case 0:
+				break;
 			case 'V':
 				version();
 				exit(0);
 				break;
 			case 'v':
 				verbosity++;
+				break;
+			case 'y':
+				o_no_verify = true;
 				break;
 			default:
 				usage(argv[0]);
