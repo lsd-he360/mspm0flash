@@ -208,14 +208,27 @@ static int uart_transact(int fd, uint8_t *tx, uint32_t write_len,
 	if (uart_write_all(fd, tx, write_len) != 0)
 		return BSL_ERR_IO;
 	
-	// ACK
-	n = uart_read_exact(fd, rx, 1, BSL_ACK_TIMEOUT_MS, 0);
-	if (n < 0)
-		return n;
-	if (n == 0)
-		return BSL_ERR_NO_ACK;
-	if (rx[0] != BSL_ACK)
-		return BSL_ERR_NAK;
+	for (int skipped = 0; ; skipped++) {
+		n = uart_read_exact(fd, rx, 1, BSL_ACK_TIMEOUT_MS, 0);
+		if (n < 0) {
+			return n;
+		}
+		if (n == 0) {
+			return BSL_ERR_NO_ACK;
+		}
+		if (rx[0] == BSL_ACK) {
+			break;
+		}
+		if (rx[0] >= BSL_ERROR_HEADER_INCORRECT
+				&& rx[0] <= BSL_ERROR_UNKNOWN_BAUD_RATE) {
+			return BSL_ERR_NAK;
+		}
+		if (skipped >= BSL_MAX_JUNK_BYTES) {
+			DEBUG(0, "too many junk bytes while waiting for ACK\n");
+			return BSL_ERR_NO_ACK;
+		}
+		DEBUG(0, "skipping junk byte 0x%02x while waiting for ACK\n", rx[0]);
+	}
 	if (rx_max <= 1)
 		return 1;
 	
