@@ -33,6 +33,16 @@ https://www.ti.com/lit/pdf/slaae88
 
       -l, --length            Length of CRC to calculate.
 
+      -f, --flash-address ADDR
+                              Flash address to erase/program/verify at
+                              (default 0x0).
+
+          --no-verify         Skip the CRC verification after programming.
+
+      -c, --chunk BYTES       Program data packet payload size (in multiple of 8,
+                              8..4096)... default: derived from the BSL buffer
+                              size reported by the device.
+
       -s, --do-start          Start the application after programming.
 
       -v, --verbose           Increase verbosity, can be set multiple times.
@@ -52,6 +62,9 @@ https://www.ti.com/lit/pdf/slaae88
 The controller can be programmed though an I2C or UART interface.
 
     mspm0flash -S /dev/ttyUSB0 -b 115200 -s -n prog <fw-bin-file>
+
+    # program the second bank of a dual-bank layout (MSPM0G3519)
+    mspm0flash -S /dev/ttyUSB0 -b 115200 -s -n -f 0x40000 prog <fw-bin-file>
 
     mspm0flash -I /dev/i2c-8 -s -n prog <fw-bin-file>
 
